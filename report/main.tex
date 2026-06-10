@@ -104,7 +104,7 @@ This report applies two complementary explainability techniques ---
 \emph{Gradient Saliency} and \emph{SHAP KernelExplainer}~\citep{lundberg2017unified} ---
 to a pretrained STG-NF model~\citep{hirschorn2023normalizing} and evaluates them
 on two benchmark datasets: ShanghaiTech Campus ($\text{AUC}=85.94\%$) and
-UBnormal~\citep{acsintoae2022ubnormal} ($\text{AUC}=71.80\%$).
+UBnormal~\citep{acsintoae2022ubnormal} ($\text{AUC}=71.78\%$).
 We quantify per-joint importance, reveal meaningful cross-dataset differences in
 what the model attends to, and show that the two XAI methods provide complementary
 yet largely consistent joint rankings.
@@ -305,11 +305,9 @@ published results, validating the model pipeline before XAI is applied.
 Dataset & Published & Ours \\
 \midrule
 ShanghaiTech Campus    & 85.9 & \textbf{85.94} \\
-UBnormal (unsupervised) & 71.8 & \textbf{71.80}$^\dagger$ \\
+UBnormal (unsupervised) & 71.8 & \textbf{71.78} \\
 \bottomrule
 \end{tabular}
-\\[2pt]
-{\footnotesize $\dagger$ Inferred from checkpoint name; full re-evaluation not performed.}
 \end{table}
 
 \subsection{Joint Importance Rankings}
