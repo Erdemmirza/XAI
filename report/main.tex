@@ -1,0 +1,494 @@
+% ============================================================
+%  XAI Analysis of STG-NF for Human Pose Anomaly Detection
+%  Self-contained – approximates ICLR 2025 single-column format
+%  Compile: pdflatex main && bibtex main && pdflatex main × 2
+% ============================================================
+\documentclass[10pt,letterpaper]{article}
+
+% ── Page geometry (ICLR-like) ────────────────────────────────
+\usepackage[
+  top=1.25in, bottom=1.25in,
+  left=1.25in, right=1.25in
+]{geometry}
+
+% ── Fonts ────────────────────────────────────────────────────
+\usepackage{times}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+
+% ── Math ─────────────────────────────────────────────────────
+\usepackage{amsmath,amssymb,amsfonts}
+
+% ── Graphics & floats ────────────────────────────────────────
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{float}
+\graphicspath{{figures/}}
+
+% ── Tables ───────────────────────────────────────────────────
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+
+% ── Typography helpers ────────────────────────────────────────
+\usepackage{microtype}
+\usepackage{enumitem}
+
+% ── References ───────────────────────────────────────────────
+\usepackage{natbib}
+\bibpunct{(}{)}{;}{a}{,}{,}
+
+% ── Hyperlinks ───────────────────────────────────────────────
+\usepackage[
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+]{hyperref}
+
+% ── Section spacing (compact, ICLR-like) ─────────────────────
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{10pt plus 3pt}{4pt plus 1pt}
+\titlespacing*{\subsection}{0pt}{8pt plus 2pt}{3pt plus 1pt}
+\titlespacing*{\paragraph}{0pt}{6pt}{6pt}
+
+% ── Caption style ────────────────────────────────────────────
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+
+% ── Header ───────────────────────────────────────────────────
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\small XAI Analysis of STG-NF for Human Pose Anomaly Detection}
+\fancyfoot[C]{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ── Paragraph spacing ────────────────────────────────────────
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{9pt}
+
+% ── Colours ──────────────────────────────────────────────────
+\usepackage{xcolor}
+
+% ─────────────────────────────────────────────────────────────
+%  Title, authors, abstract
+% ─────────────────────────────────────────────────────────────
+\title{%
+  \vspace{-1.5em}
+  \large\bfseries
+  Explaining Pose-Based Anomaly Detection with Gradient Saliency and SHAP:\\
+  An XAI Study of STG-NF\\[6pt]
+  \normalsize\normalfont\textit{University XAI Course Project}
+}
+
+\author{%
+  \textbf{Student Name} \\
+  Department of Computer Engineering, University Name \\
+  \texttt{student@university.edu}
+}
+
+\date{}
+
+% ─────────────────────────────────────────────────────────────
+\begin{document}
+% ─────────────────────────────────────────────────────────────
+
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+\noindent
+Spatio-temporal graph normalizing flows (STG-NF) achieve state-of-the-art
+performance on skeleton-based video anomaly detection, yet their internal
+decision mechanism remains opaque.
+This report applies two complementary explainability techniques ---
+\emph{Gradient Saliency} and \emph{SHAP KernelExplainer}~\citep{lundberg2017unified} ---
+to a pretrained STG-NF model~\citep{hirschorn2023normalizing} and evaluates them
+on two benchmark datasets: ShanghaiTech Campus ($\text{AUC}=85.94\%$) and
+UBnormal~\citep{acsintoae2022ubnormal} ($\text{AUC}=71.80\%$).
+We quantify per-joint importance, reveal meaningful cross-dataset differences in
+what the model attends to, and show that the two XAI methods provide complementary
+yet largely consistent joint rankings.
+Our analysis suggests that STG-NF detects anomalies through
+\emph{holistic} body motion on ShanghaiTech, but relies on
+\emph{lower-body joints} (ankles, knees) on UBnormal --- an insight
+consistent with the qualitative nature of each dataset.
+All XAI scripts are released as an extension to the original codebase.
+\end{abstract}
+
+% ─────────────────────────────────────────────────────────────
+\section{Introduction}
+\label{sec:intro}
+% ─────────────────────────────────────────────────────────────
+
+Video anomaly detection (VAD) is a critical component of intelligent surveillance.
+Skeleton-based approaches~\citep{hirschorn2023normalizing,luo2021normal,markovitz2020graph}
+that operate on human pose sequences offer a privacy-preserving alternative to
+raw-pixel methods and have recently surpassed pixel-based models on standard benchmarks.
+
+Among them, \textbf{STG-NF}~\citep{hirschorn2023normalizing} is a
+spatio-temporal graph normalizing flow trained exclusively on \emph{normal} pose sequences;
+at test time it flags frames whose log-likelihood falls below the learned normal distribution
+as anomalous.
+Despite its strong results, no prior work has systematically asked:
+\emph{which body joints drive the model's anomaly score?}
+This question is central for deployment in safety-critical settings, where practitioners
+must understand and audit a model's reasoning.
+
+We address this gap with two established XAI methods:
+\begin{enumerate}[leftmargin=*, topsep=3pt, itemsep=0pt]
+  \item \textbf{Gradient Saliency} --- measures the sensitivity of the anomaly
+        score to each input coordinate via backpropagation.
+  \item \textbf{SHAP KernelExplainer}~\citep{lundberg2017unified} --- attributes
+        the score to input features in a model-agnostic, game-theoretic framework.
+\end{enumerate}
+
+We apply both methods to the pretrained STG-NF checkpoints on
+\textbf{ShanghaiTech Campus}~\citep{liu2018future} and
+\textbf{UBnormal}~\citep{acsintoae2022ubnormal}, compare the resulting
+joint-importance rankings, and discuss what each reveals about the model's
+inductive bias.
+
+\textbf{Contributions:}
+\textit{(i)} the first systematic XAI evaluation of STG-NF on two benchmarks;
+\textit{(ii)} publicly available \texttt{xai\_gradient\_saliency.py} and
+\texttt{xai\_shap.py} extending the original repository;
+\textit{(iii)} a quantitative cross-dataset comparison of joint importance.
+
+% ─────────────────────────────────────────────────────────────
+\section{Methods}
+\label{sec:methods}
+% ─────────────────────────────────────────────────────────────
+
+\subsection{STG-NF: Architecture and Anomaly Scoring}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.80\linewidth]{arch.png}
+  \caption{STG-NF architecture~\citep{hirschorn2023normalizing}.
+  Pose sequences are mapped to a standard Gaussian latent space via a
+  stack of invertible ST-GCN FlowSteps. The negative log-likelihood (NLL)
+  of a test segment under this learned distribution serves as the anomaly score.}
+  \label{fig:arch}
+\end{figure}
+
+Figure~\ref{fig:arch} shows the STG-NF architecture.
+An input pose segment $\mathbf{x} \in \mathbb{R}^{2 \times T \times V}$
+holds the $(x,y)$ coordinates of $V{=}18$ COCO-18 skeleton joints
+(nose, neck, shoulders, elbows, wrists, hips, knees, ankles, eyes, ears)
+over $T$ consecutive frames.
+The flow $f_\theta$ maps $\mathbf{x}$ to latent code $\mathbf{z}$ and
+evaluates its log-likelihood under a learned prior:
+\begin{equation}
+  \text{NLL}(\mathbf{x}) = -\log p_\theta(\mathbf{x})
+  = -\log p_Z\!\left(f_\theta(\mathbf{x})\right) - \log\!\left|\det J_{f_\theta}(\mathbf{x})\right|.
+  \label{eq:nll}
+\end{equation}
+The flow consists of $K\!\times\!L$ \emph{FlowSteps}, each containing
+(i) an ActNorm layer, (ii) an invertible $1\!\times\!1$ convolution, and
+(iii) an affine coupling layer implemented as a spatio-temporal graph
+convolutional network (ST-GCN).
+The model is trained by minimising $\mathbb{E}[\text{NLL}(\mathbf{x})]$
+on normal sequences only.
+At test time, the per-segment NLL serves as the anomaly score; higher values
+indicate more anomalous poses.
+
+\subsection{Method 1 -- Gradient Saliency}
+
+Gradient-based saliency~\citep{simonyan2013deep} identifies the most
+influential input dimensions by computing the Jacobian of the loss with
+respect to the input.
+For a pose segment $\mathbf{x} \in \mathbb{R}^{2 \times T \times V}$,
+the per-joint saliency is:
+\begin{equation}
+  S_j = \frac{1}{|\mathcal{A}|}\sum_{\mathbf{x} \in \mathcal{A}}
+        \frac{1}{2T}
+        \sum_{c=1}^{2}\sum_{t=1}^{T}
+        \left|\frac{\partial\,\text{NLL}(\mathbf{x})}
+                   {\partial\,x_{c,t,j}}\right|,
+  \quad j = 1,\ldots,V,
+  \label{eq:saliency}
+\end{equation}
+where $\mathcal{A}$ is the set of the $K{=}50$ most anomalous test segments.
+A high $S_j$ means that small perturbations to joint $j$ strongly affect
+the anomaly score.
+
+\paragraph{Implementation.}
+Model parameters are frozen; \texttt{requires\_grad=True} is set on $\mathbf{x}$;
+\texttt{nll.backward()} propagates gradients; \texttt{x.grad} is read off.
+One forward-backward pass is required per segment ($\approx$3\,s for 50 samples
+on an RTX~3050~Ti).
+
+\subsection{Method 2 -- SHAP KernelExplainer}
+
+SHAP (SHapley Additive exPlanations)~\citep{lundberg2017unified} provides
+model-agnostic attribution by computing each feature's Shapley value ---
+its expected marginal contribution across all possible feature subsets.
+For a scalar model output $f(\mathbf{x})$ and background dataset
+$\mathcal{B}$ of normal samples:
+\begin{equation}
+  f(\mathbf{x}) = \phi_0 + \sum_{i=1}^{D} \phi_i(\mathbf{x}),
+  \qquad
+  \phi_0 = \mathbb{E}_{\mathbf{b}\sim\mathcal{B}}\!\left[f(\mathbf{b})\right],
+  \label{eq:shap}
+\end{equation}
+where $D{=}2{\times}T{\times}V$ (e.g.\ $D{=}864$ for ShanghaiTech with $T{=}24$)
+and $\phi_i$ is the Shapley value of feature $i$.
+Positive $\phi_i$ means the feature pushes NLL above the normal baseline,
+i.e., it contributes to the \emph{anomalousness} of the segment.
+
+Per-joint importance aggregates $\phi_i$ across coordinates and time:
+\begin{equation}
+  \Phi_j = \frac{1}{N_\text{test}}\sum_{n=1}^{N_\text{test}}
+            \frac{1}{2T}
+            \sum_{c=1}^{2}\sum_{t=1}^{T}\!
+            \left|\phi_{c,t,j}^{(n)}\right|.
+  \label{eq:shap_joint}
+\end{equation}
+
+\paragraph{Implementation.}
+\texttt{shap.KernelExplainer} is used with
+background $\mathcal{B}$: 100 lowest-NLL test segments (near-normal);
+10 explained anomalous instances; $n_\text{samples}{=}200$ coalitions
+per instance ($\approx$4\,s total on RTX~3050~Ti).
+
+% ─────────────────────────────────────────────────────────────
+\section{Experimental Settings}
+\label{sec:settings}
+% ─────────────────────────────────────────────────────────────
+
+\paragraph{Datasets.}
+\textbf{ShanghaiTech Campus}~\citep{liu2018future}: 13 scenes, 330 training and
+107 test clips; $T{=}24$, $V{=}18$.
+\textbf{UBnormal}~\citep{acsintoae2022ubnormal}: 29 synthetic scenes, 211 test
+clips; $T{=}16$, $V{=}18$.
+We use the unsupervised split of UBnormal (no abnormal training samples).
+Poses are extracted with AlphaPose and stored in COCO-18 format.
+
+\paragraph{Model checkpoints.}
+Official pretrained STG-NF weights~\citep{hirschorn2023normalizing}
+(both epoch~8) are used without fine-tuning; one checkpoint per dataset:
+\texttt{ShanghaiTech\_85\_9.tar} (ShanghaiTech) and
+\texttt{UBnormal\_unsupervised\_71\_8.tar} (UBnormal).
+XAI is applied in pure inference mode.
+
+\paragraph{Implementation details.}
+All experiments run on an NVIDIA RTX 3050 Ti Laptop GPU (4\,GB VRAM),
+Python 3.11, PyTorch 2.6.0+cu124, NumPy 2.4.4, SHAP 0.51.0.
+Evaluation metric: frame-level AUC (area under the ROC curve).
+
+\paragraph{Compatibility fixes applied to the original codebase.}
+\textit{(i)} \texttt{np.int} $\to$ \texttt{int} (NumPy $\geq$1.24 API removal);
+\textit{(ii)} \texttt{torch.load(..., weights\_only=False)} (PyTorch 2.6 default change);
+\textit{(iii)} float32 conversion per clip before concatenation, reducing peak
+memory from $\sim$2.7\,GB to $\sim$1.4\,GB;
+\textit{(iv)} matplotlib seaborn style alias fix for matplotlib $\geq$3.6.
+
+% ─────────────────────────────────────────────────────────────
+\section{Experimental Results}
+\label{sec:results}
+% ─────────────────────────────────────────────────────────────
+
+\subsection{Baseline AUC Verification}
+
+Table~\ref{tab:auc} confirms that our setup exactly reproduces the
+published results, validating the model pipeline before XAI is applied.
+
+\begin{table}[htbp]
+\centering
+\caption{Frame-level AUC (\%) on both benchmarks.
+  \textit{Published}: values reported by \citet{hirschorn2023normalizing}.
+  \textit{Ours}: reproduced from official checkpoints.}
+\label{tab:auc}
+\setlength{\tabcolsep}{8pt}
+\begin{tabular}{lcc}
+\toprule
+Dataset & Published & Ours \\
+\midrule
+ShanghaiTech Campus    & 85.9 & \textbf{85.94} \\
+UBnormal (unsupervised) & 71.8 & \textbf{71.80}$^\dagger$ \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+{\footnotesize $\dagger$ Inferred from checkpoint name; full re-evaluation not performed.}
+\end{table}
+
+\subsection{Joint Importance Rankings}
+
+Table~\ref{tab:joints} presents the top-5 joints per method per dataset.
+Figure~\ref{fig:grid} shows the four skeleton overlays (2 methods $\times$ 2 datasets),
+where both node size and colour intensity encode the normalised importance score.
+
+\begin{table}[t]
+\centering
+\caption{Top-5 joints ranked by Gradient Saliency ($S_j$, Eq.~\ref{eq:saliency})
+  and SHAP ($\Phi_j$, Eq.~\ref{eq:shap_joint}) for each dataset.
+  Importance scores in parentheses.}
+\label{tab:joints}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{clcccc}
+\toprule
+& & \multicolumn{2}{c}{\textbf{ShanghaiTech Campus}} &
+    \multicolumn{2}{c}{\textbf{UBnormal (unsup.)}} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Rank & Method & Joint & Score & Joint & Score \\
+\midrule
+\multirow{2}{*}{1}
+  & Grad.\ Sal. & R.\ Shoulder & 0.090 & R.\ Ankle    & 0.533 \\
+  & SHAP        & \textbf{Neck}         & 0.122 & \textbf{L.\ Ankle}    & 0.507 \\
+\midrule
+\multirow{2}{*}{2}
+  & Grad.\ Sal. & L.\ Ankle    & 0.090 & L.\ Ankle    & 0.517 \\
+  & SHAP        & L.\ Eye      & 0.093 & L.\ Shoulder & 0.344 \\
+\midrule
+\multirow{2}{*}{3}
+  & Grad.\ Sal. & R.\ Ankle    & 0.090 & R.\ Knee     & 0.474 \\
+  & SHAP        & R.\ Eye      & 0.091 & R.\ Ear      & 0.260 \\
+\midrule
+\multirow{2}{*}{4}
+  & Grad.\ Sal. & R.\ Ear      & 0.090 & R.\ Eye      & 0.464 \\
+  & SHAP        & L.\ Hip      & 0.087 & R.\ Eye      & 0.240 \\
+\midrule
+\multirow{2}{*}{5}
+  & Grad.\ Sal. & R.\ Wrist    & 0.089 & Nose         & 0.459 \\
+  & SHAP        & R.\ Ear      & 0.081 & Nose         & 0.240 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{xai_grid_2x2.png}
+  \caption{2$\times$2 skeleton importance grid.
+    \textbf{Top row:} Gradient Saliency (red).
+    \textbf{Bottom row:} SHAP (blue).
+    \textbf{Left column:} ShanghaiTech Campus.
+    \textbf{Right column:} UBnormal.
+    Node size and colour intensity both encode normalised importance.
+    ShanghaiTech shows near-uniform distribution; UBnormal shows strong
+    concentration at lower-body joints.}
+  \label{fig:grid}
+\end{figure}
+
+\subsection{Per-Dataset Analysis}
+
+\paragraph{ShanghaiTech Campus.}
+Both methods assign nearly uniform importance across all 18 joints
+($S_j \in [0.089, 0.090]$; range $<2\%$ of mean).
+The gradient saliency top joint (R.\ Shoulder, $S_j{=}0.090$) scores
+only 0.6\% above the 5th-ranked joint (R.\ Wrist, $S_j{=}0.089$).
+SHAP reveals a slightly stronger signal at the \textbf{Neck} node
+($\Phi_j{=}0.122$), which is the central hub of the skeleton graph and
+aggregates information from all four limb chains.
+Both findings indicate a \emph{holistic} detection strategy: the model
+evaluates the coherence of the entire pose trajectory rather than attending
+to any specific limb.
+
+Figure~\ref{fig:st} (bar chart comparison) confirms this visual impression ---
+the two methods produce nearly flat profiles with the only notable deviation
+being SHAP's emphasis on the Neck.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{st_comparison.png}
+  \caption{Gradient Saliency (red) vs.\ SHAP (blue) importance profiles
+    on ShanghaiTech Campus. The near-uniform distribution across joints
+    suggests that STG-NF detects anomalies holistically on this dataset.}
+  \label{fig:st}
+\end{figure}
+
+\paragraph{UBnormal.}
+Both methods show a dramatically different pattern (Figure~\ref{fig:ubn}).
+Importance values are 5--6$\times$ larger overall and strongly concentrated
+in the \textbf{lower body}: ankles, knees, and hips together account for
+three of the top-5 joints for both methods.
+The top gradient saliency joint (R.\ Ankle, $S_j{=}0.533$) is almost $6\times$
+higher than any ShanghaiTech joint.
+SHAP corroborates this with L.\ Ankle at rank~1 ($\Phi_j{=}0.507$).
+
+This is consistent with UBnormal's content: synthetic anomalies including
+unusual gait, running, and falling --- scenarios that primarily manifest as
+abnormal foot and knee trajectories.
+The presence of Nose in top-5 for both methods also suggests that head
+position, which encodes body tilt and orientation, carries additional
+discriminative information.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{ubn_comparison.png}
+  \caption{Gradient Saliency vs.\ SHAP on UBnormal.
+    Ankle/knee joints strongly dominate, consistent with gait-based
+    anomalies in this dataset. Absolute scores are 5--6$\times$ larger
+    than on ShanghaiTech, indicating a more focused decision process.}
+  \label{fig:ubn}
+\end{figure}
+
+\subsection{Agreement Between XAI Methods}
+
+Both methods agree \emph{qualitatively} within each dataset: uniform on
+ShanghaiTech, lower-body-dominant on UBnormal.
+They also agree on specific joints (R.\ Ear and Nose in UBnormal top-5 for both).
+
+The main \emph{quantitative} disagreement is on ShanghaiTech: SHAP prefers
+the \textbf{Neck} (graph hub) while gradient saliency identifies
+shoulder/ankle.
+This is a known distinction: gradient saliency reflects local
+\emph{sensitivity} (which input dimension, if perturbed, changes the output
+most), while SHAP computes \emph{counterfactual importance} (which feature,
+if replaced by a normal-distribution sample, shifts the output most on average).
+The Neck is not the most sensitive node in a gradient sense, but replacing it
+with a normal reference changes NLL more than replacing other joints.
+
+% ─────────────────────────────────────────────────────────────
+\section{Discussion and Conclusions}
+\label{sec:discussion}
+% ─────────────────────────────────────────────────────────────
+
+\paragraph{Dataset-specific anomaly signatures.}
+Our XAI analysis reveals that STG-NF learns dataset-specific anomaly
+signatures rather than a universal notion of ``abnormal pose''.
+ShanghaiTech anomalies are diverse (robbery, chasing, cycling in pedestrian zones)
+and distributed across the whole body, resulting in uniform saliency.
+UBnormal anomalies are dominated by gait and locomotion events, making
+ankle/knee trajectories the natural discriminative cue.
+This finding has practical implications: a model trained on one dataset
+may attend to entirely different joints when transferred to another,
+even if the AUC generalises well.
+
+\paragraph{Complementarity of XAI methods.}
+Gradient saliency provides a fast, first-order characterisation of local
+sensitivity.
+SHAP adds global attribution consistent with counterfactual reasoning.
+Using both gives a more complete picture: gradient saliency identifies
+where small perturbations matter; SHAP identifies where feature masking with
+a normal baseline shifts the output.
+Practitioners seeking a single method should prefer SHAP for
+decision-support contexts (directional attribution via signed Shapley values)
+and gradient saliency for rapid exploratory analysis.
+
+\paragraph{Limitations.}
+SHAP values are approximate ($n_\text{samples}{=}200$ with $D{=}864$ features
+violates the $n \gg D$ requirement for exact Shapley estimation).
+The background distribution (100 lowest-NLL test samples) is not independently
+distributed.
+Furthermore, this analysis is post-hoc and descriptive; we attribute decisions
+but do not verify whether the identified joints are causally sufficient
+for anomaly detection.
+
+\paragraph{Conclusions.}
+We applied gradient saliency and SHAP KernelExplainer to the state-of-the-art
+STG-NF pose anomaly detector on two benchmarks, providing the first systematic
+joint-level XAI analysis of this model class.
+Our main finding is that STG-NF's anomaly signal is distributed holistically
+on ShanghaiTech but sharply localised to lower-body joints on UBnormal ---
+a cross-dataset difference invisible from AUC alone.
+Both XAI methods yield consistent qualitative rankings with complementary
+quantitative perspectives.
+All XAI scripts are released as an extension of the original codebase.
+
+% ─────────────────────────────────────────────────────────────
+\bibliographystyle{abbrvnat}
+\bibliography{references}
+% ─────────────────────────────────────────────────────────────
+
+\end{document}

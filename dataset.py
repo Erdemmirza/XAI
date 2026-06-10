@@ -196,7 +196,7 @@ def gen_dataset(person_json_root, num_clips=None, kp18_format=True, ret_keys=Fal
                                                                        ret_keys=ret_keys,
                                                                        global_pose_data=global_data,
                                                                        dataset=dataset)
-        segs_data_np.append(clip_segs_data_np)
+        segs_data_np.append(clip_segs_data_np.astype(np.float32))
         segs_score_np.append(score_segs_data_np)
         segs_meta += clip_segs_meta
         person_keys = {**person_keys, **clip_keys}
@@ -213,8 +213,8 @@ def gen_dataset(person_json_root, num_clips=None, kp18_format=True, ret_keys=Fal
     #                    in global_data]
     if kp18_format and segs_data_np.shape[-2] == 17:
         segs_data_np = keypoints17_to_coco18(segs_data_np)
-        global_data_np = keypoints17_to_coco18(global_data_np)
-        global_data = [keypoints17_to_coco18(data) for data in global_data]
+        global_data_np = keypoints17_to_coco18(global_data_np.astype(np.float32))
+        global_data = [keypoints17_to_coco18(data.astype(np.float32)) for data in global_data]
     if headless:
         segs_data_np = segs_data_np[:, :, 5:]
         global_data_np = global_data_np[:, :, 5:]
@@ -239,17 +239,24 @@ def gen_dataset(person_json_root, num_clips=None, kp18_format=True, ret_keys=Fal
 
 def keypoints17_to_coco18(kps):
     """
-    Convert a 17 keypoints coco format skeleton to an 18 keypoint one.
-    New keypoint (neck) is the average of the shoulders, and points
-    are also reordered.
+    Convert 17-keypoint COCO skeleton to 18-keypoint OpenPose format.
+    Neck (index 17) = mean of shoulders (5, 6); joints are reordered.
+    Uses np.asarray to avoid a redundant copy when input is already float32.
     """
-    kp_np = np.array(kps)
-    neck_kp_vec = 0.5 * (kp_np[..., 5, :] + kp_np[..., 6, :])
-    kp_np = np.concatenate([kp_np, neck_kp_vec[..., None, :]], axis=-2)
-    opp_order = [0, 17, 6, 8, 10, 5, 7, 9, 12, 14, 16, 11, 13, 15, 2, 1, 4, 3]
-    opp_order = np.array(opp_order, dtype=np.int)
-    kp_coco18 = kp_np[..., opp_order, :]
-    return kp_coco18
+    kp_np = np.asarray(kps, dtype=np.float32)
+    neck = 0.5 * (kp_np[..., 5, :] + kp_np[..., 6, :])  # (..., 3)
+    # Allocate output directly — avoids intermediate concatenation
+    out_shape = kp_np.shape[:-2] + (18,) + kp_np.shape[-1:]
+    out = np.empty(out_shape, dtype=np.float32)
+    # Mapping: dst_index → src_index in 17-kp space (None = neck)
+    # opp_order was [0, 17, 6, 8, 10, 5, 7, 9, 12, 14, 16, 11, 13, 15, 2, 1, 4, 3]
+    src = [0, None, 6, 8, 10, 5, 7, 9, 12, 14, 16, 11, 13, 15, 2, 1, 4, 3]
+    for dst, s in enumerate(src):
+        if s is None:
+            out[..., dst, :] = neck
+        else:
+            out[..., dst, :] = kp_np[..., s, :]
+    return out
 
 
 def seg_conf_th_filter(segs_data_np, segs_meta, segs_score_np, seg_conf_th=2.0):

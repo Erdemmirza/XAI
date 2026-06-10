@@ -1,0 +1,11 @@
+Rank,Method,ShanghaiTech_joint,ShanghaiTech_score,UBnormal_joint,UBnormal_score
+1,Gradient Saliency,R.Shldr,0.08983,R.Ankle,0.53343
+1,SHAP,Neck,0.12209,L.Ankle,0.50692
+2,Gradient Saliency,L.Ankle,0.08978,L.Ankle,0.51721
+2,SHAP,L.Eye,0.09308,L.Shldr,0.34426
+3,Gradient Saliency,R.Ankle,0.08977,R.Knee,0.47373
+3,SHAP,R.Eye,0.09051,R.Ear,0.26040
+4,Gradient Saliency,R.Ear,0.08955,R.Eye,0.46438
+4,SHAP,L.Hip,0.08719,R.Eye,0.24042
+5,Gradient Saliency,R.Wrist,0.08928,Nose,0.45896
+5,SHAP,R.Ear,0.08120,Nose,0.24034
