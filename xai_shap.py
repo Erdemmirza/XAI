@@ -223,7 +223,7 @@ def plot_skeleton(importance, title, path, cmap_name='Blues'):
     print(f'  saved -> {path}')
 
 
-def plot_comparison(grad_sal, shap_imp, path):
+def plot_comparison(grad_sal, shap_imp, path, dataset=''):
     """Side-by-side bar chart — gradient saliency vs SHAP."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 4))
 
@@ -239,7 +239,7 @@ def plot_comparison(grad_sal, shap_imp, path):
         ax.tick_params(axis='x', rotation=45, labelsize=8)
         ax.spines[['top', 'right']].set_visible(False)
 
-    plt.suptitle('XAI Method Comparison — ShanghaiTech Anomalous Segments',
+    plt.suptitle(f'XAI Method Comparison — {dataset} Anomalous Segments',
                  fontsize=13, fontweight='bold')
     plt.tight_layout()
     plt.savefig(path, dpi=150, bbox_inches='tight')
@@ -331,7 +331,8 @@ def main():
     if os.path.exists(gs_path):
         grad_sal = np.load(gs_path)
         plot_comparison(grad_sal, shap_imp,
-                        os.path.join(out_dir, 'comparison.png'))
+                        os.path.join(out_dir, 'comparison.png'),
+                        dataset=args.dataset)
 
     print('\nDone — results in', out_dir)
 
