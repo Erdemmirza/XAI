@@ -202,3 +202,15 @@ data/ShanghaiTech/pose/
 data/UBnormal/pose/
 runs/*
 data/exp_dir/*
+venv/
+.claude/
+data/data/
+data/pose_data.zip
+report/*.aux
+report/*.log
+report/*.nav
+report/*.out
+report/*.snm
+report/*.toc
+report/*.blg
+MULAKAT_HAZIRLIK.md

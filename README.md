@@ -1,3 +1,48 @@
+# Explaining STG-NF: XAI for Pose-Based Video Anomaly Detection
+
+Which body joints make a pose anomaly detector call something "abnormal"? This fork adds **Gradient Saliency** and **SHAP (KernelExplainer)** to the pretrained [STG-NF](https://arxiv.org/abs/2211.10946) model (ICCV 2023) and compares joint-level explanations on **ShanghaiTech** and **UBnormal**.
+
+![SHAP importance per joint over time](assets/xai_shap_temporal.gif)
+
+**Key finding:** the model looks at the **whole body** on ShanghaiTech, but focuses on the **ankles and knees** on UBnormal (gait-type anomalies). The AUC score alone doesn't show this difference.
+
+| Dataset | AUC (paper) | AUC (reproduced) | Top joint: Grad. Saliency | Top joint: SHAP |
+|---|---|---|---|---|
+| ShanghaiTech | 85.9 | 85.94 | R.Shoulder (≈ uniform) | Neck |
+| UBnormal (unsup.) | 71.8 | 71.78 | R.Ankle | L.Ankle |
+
+![2x2 joint importance grid](results/xai_grid_2x2.png)
+
+<p float="left">
+  <img src="results/shanghaitech/comparison.png" width="49%"/>
+  <img src="results/ubnormal/comparison.png" width="49%"/>
+</p>
+
+### What was added
+- `xai_gradient_saliency.py`: |∂NLL/∂x| for the top-K most anomalous segments, aggregated per joint
+- `xai_shap.py`: KernelSHAP on the segment NLL, using low-NLL segments as the background
+- `generate_comparison.py`: 2×2 skeleton grid and a CSV ranking ([results/joint_importance_comparison.csv](results/joint_importance_comparison.csv))
+- `make_portfolio_media.py`: the GIF above and report previews, built from the saved `.npy` files (no GPU needed)
+- Compatibility fixes for NumPy ≥1.24, PyTorch 2.6 (`weights_only`), matplotlib ≥3.6, plus about 2× lower peak memory during data loading
+- Report: [report/main.pdf](report/main.pdf)
+
+```
+python xai_gradient_saliency.py --dataset ShanghaiTech --checkpoint checkpoints/ShanghaiTech_85_9.tar
+python xai_shap.py              --dataset ShanghaiTech --checkpoint checkpoints/ShanghaiTech_85_9.tar
+python xai_gradient_saliency.py --dataset UBnormal --seg_len 16 --checkpoint checkpoints/UBnormal_unsupervised_71_8.tar
+python xai_shap.py              --dataset UBnormal --seg_len 16 --checkpoint checkpoints/UBnormal_unsupervised_71_8.tar
+python generate_comparison.py && python make_portfolio_media.py
+```
+
+<p float="left">
+  <img src="assets/report_page1.png" width="49%"/>
+  <img src="assets/report_page2.png" width="49%"/>
+</p>
+
+*Erdem Mirza Kısa & Mahmut Özkızılcık, Hacettepe University, XAI course project.*
+
+---
+
 # Normalizing Flows for Human Pose Anomaly Detection [ICCV 2023]
 [![arXiv](https://img.shields.io/badge/arXiv-<2211.10946>-<COLOR>.svg)](https://arxiv.org/abs/2211.10946)
 [![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/normalizing-flows-for-human-pose-anomaly/anomaly-detection-on-shanghaitech)](https://paperswithcode.com/sota/anomaly-detection-on-shanghaitech?p=normalizing-flows-for-human-pose-anomaly)

@@ -1,0 +1,272 @@
+% ============================================================
+%  Presentation: XAI Analysis of STG-NF
+%  Compile: pdflatex slides.tex  (no bibtex needed)
+% ============================================================
+\documentclass[aspectratio=169]{beamer}
+
+\usetheme{Madrid}
+\usecolortheme{seahorse}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+
+\graphicspath{{figures/}}
+
+% ── Title info ───────────────────────────────────────────────
+\title[XAI of STG-NF]{Explaining Pose-Based Anomaly Detection\\
+  with Gradient Saliency and SHAP}
+\subtitle{An XAI Study of STG-NF}
+\author{Erdem Mirza K{\i}sa \and Mahmut Özkızılcık}
+\institute{Department of Computer Engineering\\Hacettepe University}
+\date{June 2026}
+
+% ─────────────────────────────────────────────────────────────
+\begin{document}
+% ─────────────────────────────────────────────────────────────
+
+% ── 1. TITLE ─────────────────────────────────────────────────
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ── 2. MOTIVATION ────────────────────────────────────────────
+\begin{frame}{Motivation \& Problem}
+  \begin{columns}
+    \column{0.55\textwidth}
+      \textbf{Video Anomaly Detection (VAD)}
+      \begin{itemize}
+        \item Intelligent surveillance needs models that flag unusual behaviour
+        \item Skeleton-based methods: privacy-preserving, state-of-the-art
+        \item \textbf{STG-NF} achieves top results on standard benchmarks
+      \end{itemize}
+      \vspace{0.8em}
+      \textbf{But\ldots}
+      \begin{itemize}
+        \item The model is a black box
+        \item \emph{Which body joints drive the anomaly score?}
+        \item Critical for deployment in safety-critical settings
+      \end{itemize}
+    \column{0.42\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{arch.png}\\
+      {\small STG-NF maps pose segments to\\a Gaussian latent space}
+  \end{columns}
+\end{frame}
+
+% ── 3. STG-NF ────────────────────────────────────────────────
+\begin{frame}{STG-NF: Architecture \& Anomaly Scoring}
+  \begin{columns}
+    \column{0.52\textwidth}
+      \textbf{Input:} $\mathbf{x} \in \mathbb{R}^{2 \times T \times V}$
+      \begin{itemize}
+        \item $(x, y)$ coordinates of $V{=}18$ COCO-18 joints
+        \item $T{=}24$ frames (ShanghaiTech), $T{=}16$ (UBnormal)
+      \end{itemize}
+      \vspace{0.5em}
+      \textbf{Anomaly score (NLL):}
+      \[
+        \text{NLL}(\mathbf{x}) = -\log p_\theta(\mathbf{x})
+      \]
+      \begin{itemize}
+        \item Trained on \emph{normal} sequences only
+        \item High NLL $\Rightarrow$ anomalous pose
+      \end{itemize}
+      \vspace{0.5em}
+      \textbf{Results reproduced:}
+      \begin{itemize}
+        \item ShanghaiTech AUC = \textbf{85.94\%}
+        \item UBnormal AUC = \textbf{71.78\%}
+      \end{itemize}
+    \column{0.45\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{arch.png}
+  \end{columns}
+\end{frame}
+
+% ── 4. XAI METHOD 1 ──────────────────────────────────────────
+\begin{frame}{XAI Method 1 — Gradient Saliency}
+  \textbf{Key idea:} measure how sensitive the anomaly score is to each joint
+
+  \vspace{0.6em}
+  \[
+    S_j = \frac{1}{|\mathcal{A}|}\sum_{\mathbf{x} \in \mathcal{A}}
+          \frac{1}{2T}
+          \sum_{c,t}
+          \left|\frac{\partial\,\text{NLL}(\mathbf{x})}
+                     {\partial\,x_{c,t,j}}\right|
+  \]
+
+  \vspace{0.3em}
+  \begin{itemize}
+    \item $\mathcal{A}$: top-50 most anomalous test segments
+    \item High $S_j$ $\Rightarrow$ small perturbation to joint $j$ strongly affects the score
+    \item \textbf{Fast:} one forward + backward pass per segment ($\approx$3s total)
+  \end{itemize}
+
+  \vspace{0.6em}
+  \begin{block}{Implementation}
+    Freeze model weights $\to$ set \texttt{requires\_grad=True} on input $\mathbf{x}$
+    $\to$ call \texttt{nll.backward()} $\to$ read \texttt{x.grad}
+  \end{block}
+\end{frame}
+
+% ── 5. XAI METHOD 2 ──────────────────────────────────────────
+\begin{frame}{XAI Method 2 — SHAP KernelExplainer}
+  \textbf{Key idea:} game-theoretic attribution — each feature's average marginal contribution
+
+  \vspace{0.4em}
+  \[
+    f(\mathbf{x}) = \phi_0 + \sum_{i=1}^{D} \phi_i(\mathbf{x}),
+    \qquad
+    \Phi_j = \frac{1}{N}\sum_{n}\frac{1}{2T}\sum_{c,t}\left|\phi_{c,t,j}^{(n)}\right|
+  \]
+
+  \vspace{0.2em}
+  \begin{itemize}
+    \item $D = 2 \times T \times V = 864$ features (ShanghaiTech)
+    \item Background: 100 lowest-NLL (near-normal) segments
+    \item Explained: 10 most anomalous segments
+    \item \textbf{Model-agnostic} — treats STG-NF as a black box
+  \end{itemize}
+
+  \vspace{0.4em}
+  \begin{columns}
+    \column{0.48\textwidth}
+      \begin{block}{Gradient Saliency}
+        Local sensitivity:\\
+        \emph{what if I perturb this joint?}
+      \end{block}
+    \column{0.48\textwidth}
+      \begin{alertblock}{SHAP}
+        Counterfactual importance:\\
+        \emph{what if I replace this joint with a normal value?}
+      \end{alertblock}
+  \end{columns}
+\end{frame}
+
+% ── 6. RESULTS: SHANGHAITECH ─────────────────────────────────
+\begin{frame}{Results — ShanghaiTech Campus (AUC = 85.94\%)}
+  \begin{center}
+    \includegraphics[width=0.90\linewidth]{st_comparison.png}
+  \end{center}
+  \vspace{-0.4em}
+  \begin{itemize}
+    \item \textbf{Nearly uniform} importance across all 18 joints (range $<2\%$ of mean)
+    \item SHAP highlights the \textbf{Neck} slightly more — the graph hub
+    \item Suggests \emph{holistic} detection: model evaluates coherence of the entire pose
+    \item Consistent with diverse anomaly types (robbery, chasing, cycling\ldots)
+  \end{itemize}
+\end{frame}
+
+% ── 7. RESULTS: UBNORMAL ─────────────────────────────────────
+\begin{frame}{Results — UBnormal (AUC = 71.78\%)}
+  \begin{center}
+    \includegraphics[width=0.90\linewidth]{ubn_comparison.png}
+  \end{center}
+  \vspace{-0.4em}
+  \begin{itemize}
+    \item \textbf{Strong lower-body concentration:} ankles and knees dominate for both methods
+    \item Top gradient saliency joint (R.\ Ankle, $S_j{=}0.533$) is $6\times$ higher than any ShanghaiTech joint
+    \item Consistent with UBnormal content: abnormal gait, running, falling
+  \end{itemize}
+\end{frame}
+
+% ── 8. SKELETON GRID ─────────────────────────────────────────
+\begin{frame}{Cross-Dataset Skeleton Importance Grid}
+  \begin{center}
+    \includegraphics[width=0.82\linewidth]{xai_grid_2x2.png}
+  \end{center}
+  \vspace{-0.3em}
+  {\small
+  \textbf{Top row:} Gradient Saliency (red) \quad
+  \textbf{Bottom row:} SHAP (blue) \quad
+  \textbf{Left:} ShanghaiTech \quad
+  \textbf{Right:} UBnormal\\
+  Node size and colour intensity encode normalised importance.}
+\end{frame}
+
+% ── 9. JOINT RANKING TABLE ───────────────────────────────────
+\begin{frame}{Top-5 Joint Rankings}
+  \begin{table}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{clcccc}
+      \toprule
+      & & \multicolumn{2}{c}{\textbf{ShanghaiTech}} &
+          \multicolumn{2}{c}{\textbf{UBnormal}} \\
+      \cmidrule(lr){3-4}\cmidrule(lr){5-6}
+      Rank & Method & Joint & Score & Joint & Score \\
+      \midrule
+      \multirow{2}{*}{1}
+        & Grad.\ Sal. & R.\ Shoulder & 0.090 & R.\ Ankle   & 0.533 \\
+        & SHAP        & \textbf{Neck}         & 0.122 & \textbf{L.\ Ankle}  & 0.507 \\
+      \midrule
+      \multirow{2}{*}{2}
+        & Grad.\ Sal. & L.\ Ankle    & 0.090 & L.\ Ankle   & 0.517 \\
+        & SHAP        & L.\ Eye      & 0.093 & L.\ Shoulder & 0.344 \\
+      \midrule
+      \multirow{2}{*}{3}
+        & Grad.\ Sal. & R.\ Ankle    & 0.090 & R.\ Knee    & 0.474 \\
+        & SHAP        & R.\ Eye      & 0.091 & R.\ Ear     & 0.260 \\
+      \midrule
+      \multirow{2}{*}{4}
+        & Grad.\ Sal. & R.\ Ear      & 0.090 & R.\ Eye     & 0.464 \\
+        & SHAP        & L.\ Hip      & 0.087 & R.\ Eye     & 0.240 \\
+      \midrule
+      \multirow{2}{*}{5}
+        & Grad.\ Sal. & R.\ Wrist    & 0.089 & Nose        & 0.459 \\
+        & SHAP        & R.\ Ear      & 0.081 & Nose        & 0.240 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  \vspace{0.4em}
+  \begin{itemize}
+    \item Both methods agree \textbf{qualitatively} within each dataset
+    \item UBnormal scores are $5\text{–}6\times$ larger — more focused decision process
+  \end{itemize}
+\end{frame}
+
+% ── 10. CONCLUSIONS ──────────────────────────────────────────
+\begin{frame}{Discussion \& Conclusions}
+  \begin{block}{Key Finding}
+    STG-NF learns \textbf{dataset-specific anomaly signatures} — invisible from AUC alone.
+  \end{block}
+
+  \vspace{0.5em}
+  \begin{columns}
+    \column{0.48\textwidth}
+      \textbf{ShanghaiTech}
+      \begin{itemize}
+        \item Diverse anomalies $\Rightarrow$ holistic body evaluation
+        \item Uniform saliency across all joints
+      \end{itemize}
+    \column{0.48\textwidth}
+      \textbf{UBnormal}
+      \begin{itemize}
+        \item Gait anomalies $\Rightarrow$ lower-body focus
+        \item Ankles \& knees strongly dominant
+      \end{itemize}
+  \end{columns}
+
+  \vspace{0.8em}
+  \textbf{XAI method comparison:}
+  \begin{itemize}
+    \item Gradient Saliency: fast, local sensitivity analysis
+    \item SHAP: model-agnostic, counterfactual attribution
+    \item Both yield \textbf{consistent qualitative rankings} with complementary perspectives
+  \end{itemize}
+
+  \vspace{0.6em}
+  \begin{alertblock}{Code released}
+    \texttt{xai\_gradient\_saliency.py} and \texttt{xai\_shap.py} — extensions of the original STG-NF repository
+  \end{alertblock}
+\end{frame}
+
+% ─────────────────────────────────────────────────────────────
+\end{document}
