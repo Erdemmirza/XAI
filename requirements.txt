@@ -1,0 +1,11 @@
+# Python 3.14. CUDA build of torch: pip install torch --index-url https://download.pytorch.org/whl/cu128
+torch
+numpy
+scipy
+scikit-learn
+matplotlib
+tqdm
+tensorboard
+shap
+pillow
+pymupdf
