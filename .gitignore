@@ -213,4 +213,5 @@ report/*.out
 report/*.snm
 report/*.toc
 report/*.blg
+report/*.bbl
 MULAKAT_HAZIRLIK.md

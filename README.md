@@ -77,7 +77,7 @@ This code was tested on `Ubuntu 20.04.4 LTS` and requires:
 
 ### Setup Conda Environment:
 ```
-git clone https://github.com/orhir/STG-NF
+git clone https://github.com/Erdemmirza/XAI STG-NF
 cd STG-NF
 
 # Conda environment setup
